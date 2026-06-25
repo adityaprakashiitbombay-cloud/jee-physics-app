@@ -363,17 +363,21 @@ const QuestionCard = memo(({ q, qIdx, total, chColor, qData, onDataChange, onPre
 
 function QuestionSet({ chapter, level, appState, dispatch }) {
   const key = `${chapter.id}_${level.id}`;
-  const [qs, setQs] = useState(appState.qs?.[key] || null);
+ const [qs, setQs] = useState(() => {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : (appState.qs?.[key] || null);
+  });
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
     setIdx(0);
-    if (appState.qs?.[key]) { setQs(appState.qs[key]); return; }
-    fetchQs();
+    // Only fetch if not in state AND not in localStorage
+    if (!appState.qs?.[key] && !localStorage.getItem(key)) {
+      fetchQs();
+    }
   }, [key]);
-
   const fetchQs = async () => {
     setLoading(true); setErr(null);
     try {
@@ -382,17 +386,23 @@ function QuestionSet({ chapter, level, appState, dispatch }) {
       
       // 2. Use a model name confirmed in your curl output
       const MODEL = "gemini-2.0-flash"; 
-      
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: level.promptFn(chapter) }] }],
-          generationConfig: { 
-            responseMimeType: "application/json" 
-          }
-        }),
-      });
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: level.promptFn(chapter) }] }],
+        generationConfig: { responseMimeType: "application/json" }
+      }),
+    });
+
+    if (!res.ok) throw new Error("API Request Failed");
+
+    const result = await res.json();
+    // Assuming the API returns the JSON structure you need in result.candidates[0].content.parts[0].text
+    const data = JSON.parse(result.candidates[0].content.parts[0].text); 
+
+    setQs(data);
+    localStorage.setItem(key, JSON.stringify(data)); // Data saved to platform
       
       // ... rest of your logic
       
