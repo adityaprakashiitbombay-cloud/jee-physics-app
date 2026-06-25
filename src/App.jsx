@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, memo } from "react";
+import { fallbackQuestions } from './fallbackData';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
 
@@ -381,37 +382,41 @@ function QuestionSet({ chapter, level, appState, dispatch }) {
   const fetchQs = async () => {
     setLoading(true); setErr(null);
     try {
-      // 1. Ensure this API key is fresh from Google AI Studio
       const API_KEY = import.meta.env.VITE_API_KEY;
-      
-      // 2. Use a model name confirmed in your curl output
       const MODEL = "gemini-2.0-flash"; 
+
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: level.promptFn(chapter) }] }],
-        generationConfig: { responseMimeType: "application/json" }
-      }),
-    });
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: level.promptFn(chapter) }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        }),
+      });
 
-    if (!res.ok) throw new Error("API Request Failed");
+      if (!res.ok) throw new Error("Quota or Network Error");
 
-    const result = await res.json();
-    // Assuming the API returns the JSON structure you need in result.candidates[0].content.parts[0].text
-    const data = JSON.parse(result.candidates[0].content.parts[0].text); 
+      const result = await res.json();
+      const data = JSON.parse(result.candidates[0].content.parts[0].text); 
 
-    setQs(data);
-    localStorage.setItem(key, JSON.stringify(data)); // Data saved to platform
+      setQs(data);
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch (e) {
+      console.warn("API Failed. Dropping back to pre-recorded questions.", e);
       
-      // ... rest of your logic
+      const backupKey = `${chapter.id}_${level.id}`;
+      const backupData = fallbackQuestions[backupKey];
       
-      // ... rest of the code remains the same
-      
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error?.message || `API Error: ${res.status}`);
+      if (backupData) {
+        setQs(backupData);
+        setErr(null); 
+      } else {
+        setErr("API exhausted and no local fallback available for this topic.");
       }
+    } finally {
+      setLoading(false);
+    }
+  };
       
       const data = await res.json();
       const rawText = data.candidates[0].content.parts[0].text;
